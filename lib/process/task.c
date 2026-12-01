@@ -12,11 +12,15 @@ typedef struct task {
 	uint32_t id;
 	task_state_t state;
 
+	void *prog_mem;
 	void (*entry)(void);
 
 	uint8_t *stack;
 	struct task *next;
 	struct task *parent;
+	uint32_t *page_dir;
+
+	file_descriptor_t fd_table[MAX_PROC_FDS];
 } task_t;
 
 extern void context_switch(uint32_t **old_esp, uint32_t *new_esp);
@@ -55,8 +59,7 @@ void task_prepare_stack(task_t *task)
 }
 
 
-void task_reap_terminated(void)
-{
+void task_reap_terminated(void){
 	preempt_disable();
 
 	task_t *prev = task_head;
@@ -68,10 +71,17 @@ void task_reap_terminated(void)
 
 			task_t *dead = cur;
 
+			if (dead->page_dir != NULL && dead->page_dir != page_directory) {
+    			vmm_destroy_address_space(dead->page_dir);
+			}
+
+
 			cur = cur->next;
 			prev->next = cur;
 
-			kfree(dead->stack);
+			if (dead->stack != NULL) {
+			    kfree(dead->stack);
+			}
 			kfree(dead);
 		} else {
 			prev = cur;
@@ -83,8 +93,7 @@ void task_reap_terminated(void)
 }
 
 
-task_t *task_create(void (*entry)(void))
-{
+task_t *task_create(void (*entry)(void)){
 	if (!scheduler_ready || entry == NULL)
 		return NULL;
 
@@ -105,6 +114,12 @@ task_t *task_create(void (*entry)(void))
 	task->entry = entry;
 	task->state = TASK_READY;
 	task->next = NULL;
+	task->prog_mem = NULL;
+	task->page_dir = page_directory;
+
+	for(int i = 0; i < MAX_PROC_FDS; i++){
+		task->fd_table[i].used = 0;
+	}
 
 	task_prepare_stack(task);
 
@@ -125,11 +140,11 @@ task_t *task_create(void (*entry)(void))
 
 void task_bootstrap(void)
 {
-	__asm__ volatile ("sti");
+    __asm__ volatile ("sti");
 
-	current_task->entry();
+    current_task->entry();
 
-	task_exit();
+    task_exit();
 }
 
 
@@ -141,6 +156,14 @@ void task_exit(void)
 
 	if(current_task->parent != NULL){
 		current_task->parent->state = TASK_READY;
+	}
+	if(current_task->prog_mem != NULL){
+		kfree(current_task->prog_mem);
+		current_task->prog_mem = NULL;
+	}
+
+	for(int i = 0; i < MAX_PROC_FDS; i++){
+		current_task->fd_table[i].used = 0;
 	}
 
 	preempt_enable();

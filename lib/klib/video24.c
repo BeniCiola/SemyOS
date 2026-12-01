@@ -48,13 +48,13 @@ void put_char24(uint8_t l, uint8_t r, uint8_t g, uint8_t b, uint8_t a){
 void put_hex24(uint8_t hex, uint8_t r, uint8_t g, uint8_t b, uint8_t a){
     const char hex_chars[] = "0123456789ABCDEF";
 
-    uint8_t alto = (hex >> 4) & 0x0F;
-    uint8_t bajo = hex & 0x0F;
+    uint8_t high = (hex >> 4) & 0x0F;
+    uint8_t low = hex & 0x0F;
 
-    put_char24(hex_chars[alto], r, g, b, a);
+    put_char24(hex_chars[high], r, g, b, a);
     print_posx += 8;
 
-    put_char24(hex_chars[bajo], r, g, b, a);
+    put_char24(hex_chars[low], r, g, b, a);
     print_posx += 8;
 }
 
@@ -71,8 +71,7 @@ void print_str24(uint8_t *str, uint8_t r, uint8_t g, uint8_t b, uint8_t a){
 		if(print_posx < 1024){
 			print_posx += 8;
 		} else {
-			print_posx = 0;
-			print_posy += 16;
+			crlf_cursor();
 		}
 
 		str++;

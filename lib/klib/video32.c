@@ -87,8 +87,7 @@ void print_str32(uint8_t *str, uint8_t r, uint8_t g, uint8_t b, uint8_t a){
 		if(print_posx < 1024){
 			print_posx += 8;
 		} else {
-			print_posx = 0;
-			print_posy += 16;
+			crlf_cursor();
 		}
 
 		str++;

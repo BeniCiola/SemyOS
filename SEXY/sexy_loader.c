@@ -60,33 +60,54 @@ task_t *sexy_load(const char *name){
 		return NULL;
 	}
 
+	uint32_t *proc_pd = vmm_create_address_space();
+	if(!proc_pd){
+		kfree(file_buf);
+		return NULL;
+	}
+
 	uint32_t total = hdr->code_size + hdr->bss_size;
-	uint32_t pages = (total + 4095) / 4096;
+	uint32_t num_pages = (total + 0xFFF) / 0x1000;
+	if(num_pages == 0) num_pages = 1;
 
-	for(uint32_t p = 0; p < pages; p++){
+	uint32_t copied = 0;
+	for(uint32_t p = 0; p < num_pages; p++){
 		uint32_t phys = pmm_alloc_block();
-
 		if(!phys){
-
+			vmm_destroy_address_space(proc_pd);
 			kfree(file_buf);
-			pmm_free_block(phys);
-
 			return NULL;
 		}
 
-		vmm_map_page(hdr->load_addr + (p * 4096), phys, PTE_PRESENT | PTE_RW);
+		uint8_t *dest = (uint8_t *)phys;
+		for(uint32_t b = 0; b < 4096; b++){
+			dest[b] = 0;
+		}
+
+		if(copied < hdr->code_size){
+			uint32_t chunk = hdr->code_size - copied;
+			if(chunk > 4096) chunk = 4096;
+			memcpy(dest, file_buf + sizeof(sexy_header_t) + copied, chunk);
+			copied += chunk;
+		}
+
+		vmm_map_page_in_dir(proc_pd, USER_PROC_BASE + (p * 0x1000), phys, PTE_PRESENT | PTE_RW);
 	}
 
-	memcpy((void *)hdr->load_addr, file_buf + sizeof(sexy_header_t), hdr->code_size);
-
-	uint8_t *bss = (uint8_t *)hdr->load_addr + hdr->code_size;
-	for(uint32_t i = 0; i < hdr->bss_size; i++){
-		bss[i] = 0;
-	}
-
-	uint32_t entry = hdr->entry_point;
-
+	uint32_t entry = USER_PROC_BASE + hdr->entry_offset;
 	kfree(file_buf);
 
-	return task_create((void (*)(void))entry);
+	preempt_disable();
+
+	task_t *proc = task_create((void (*)(void))entry);
+	if(!proc){
+		preempt_enable();
+		vmm_destroy_address_space(proc_pd);
+		return NULL;
+	}
+
+	proc->page_dir = proc_pd;
+
+	preempt_enable();
+	return proc;
 }

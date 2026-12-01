@@ -44,6 +44,32 @@
 	struct framebuffer_info fb;
 	volatile uint8_t *framebuffer = NULL;
 
+	void crlf_cursor(void);
+
+	typedef struct task task_t;
+	static task_t boot_task;
+	static task_t *current_task;
+
+	void task_exit(void);
+
+	void preempt_disable(void);
+	void preempt_enable(void);
+
+	#define MAX_PROC_FDS 16
+
+	#define O_RDONLY  0x01
+	#define O_WRONLY  0x02
+	#define O_RDWR    0x03
+	#define O_CREAT   0x04
+
+	typedef struct {
+	    int used;
+	    uint32_t inode_id;
+	    uint32_t offset;
+	    uint32_t flags;
+	} file_descriptor_t;
+
+
 // Kernel Libraries
 #define FONT8x16_IMPLEMENTATION
 #include "../lib/hubenchang0515/font8x16.h"

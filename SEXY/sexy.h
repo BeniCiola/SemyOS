@@ -5,15 +5,21 @@
 
 typedef struct __attribute__((packed)) {
 	uint32_t magic;
-	uint32_t load_addr;
-	uint32_t entry_point;
+	uint32_t entry_offset;
 	uint32_t code_size;
 	uint32_t bss_size;
-	uint8_t  reserved[12];
+	uint8_t  reserved[16];
 } sexy_header_t;
 
 #define SYS_EXIT 0
-#define SYS_PRINT 1
-#define SYS_SETCURSOR 2
+#define SYS_CLEAR 1
+#define SYS_PUTPIXEL 2
+#define SYS_SETCURSOR 3
+#define SYS_PRINT 4
+#define SYS_GETKEY 5
+#define SYS_OPEN 6
+#define SYS_READ 7
+#define SYS_WRITE 8
+#define SYS_CLOSE 9
 
 #endif

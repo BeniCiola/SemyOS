@@ -62,6 +62,15 @@ truncate -s 65M semyos.img
 
 echo "Done."
 
+echo "Compiling .sexy programs..."
+
+if [ -d "./programs/nocompi" ]; then
+    for src_file in ./programs/nocompi/*.asm ./programs/nocompi/*.c; do
+        [ -e "$src_file" ] || continue
+        bash ./tools/sexyco.sh "$src_file"
+    done
+fi
+
 echo "Initializing first boot..."
 
 timeout -s KILL 3s qemu-system-i386 -m 256M \
