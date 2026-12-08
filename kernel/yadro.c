@@ -31,7 +31,7 @@
 	void hda_comm_init(uint32_t bar0_virt_address, uint32_t oss_offset);
 	void hda_init_corb_rirb(uint32_t bar0_virt_address);
 
-	void *memcpy(void *dest, const void *src, size_t n);
+	void *kmemcpy(void *dest, const void *src, size_t n);
 
 	struct framebuffer_info {
 		uint32_t address;
@@ -69,6 +69,10 @@
 	    uint32_t flags;
 	} file_descriptor_t;
 
+	char* path_source(void);
+	char* path_env;
+
+	void* kmalloc(size_t size);
 
 // Kernel Libraries
 #define FONT8x16_IMPLEMENTATION
@@ -289,7 +293,7 @@ __attribute__((section(".init"))) void _zazhiganiye(void){
 	print_str((uint8_t *)"Welcome to SemyOS: A system for engineers.", 255, 255, 255, 255);
 	crlf_cursor();
 
-	task_create(shell);
+	task_create((void (*)(int, char **))shell);
 
 	while(1){
 		__asm__ volatile("hlt");

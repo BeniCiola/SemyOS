@@ -34,6 +34,8 @@ if [ "$EXT" = "asm" ]; then
 		cat "$SRC_FILE"
 	} > "$TMP_ASM"
 
+	ENTRY_OFFSET=0
+
 	nasm -f bin "$TMP_ASM" -o "$TMP_BIN"
 	rm -f "$TMP_ASM"
 
@@ -49,6 +51,9 @@ elif [ "$EXT" = "c" ]; then
 
 	objcopy -O binary "$TMP_ELF" "$TMP_BIN"
 
+	MAIN_ADDR=$(nm "$TMP_ELF" | awk '$3 == "main" {print "0x"$1}')
+	ENTRY_OFFSET=$((MAIN_ADDR - 0x40000000))
+
 	rm -f "$TMP_OBJ" "$TMP_ELF"
 else
 	echo "Error: Unsupported extension .$EXT"
@@ -59,7 +64,7 @@ CODE_SIZE=$(stat -c%s "$TMP_BIN")
 
 {
 	printf "SEXY"
-	write_u32 0
+	write_u32 "$ENTRY_OFFSET"
 	write_u32 "$CODE_SIZE"
 	write_u32 "$BSS_SIZE"
 	dd if=/dev/zero bs=16 count=1 2>/dev/null

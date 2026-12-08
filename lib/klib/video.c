@@ -19,16 +19,14 @@ void put_hex32(uint8_t hex, uint8_t r, uint8_t g, uint8_t b, uint8_t a);
 void print_str32(uint8_t *str, uint8_t r, uint8_t g, uint8_t b, uint8_t a);
 void clear_screen32(uint8_t r, uint8_t g, uint8_t b, uint8_t a);
 
-
 int16_t print_posx = 0;
 int16_t print_posy = 0;
-
 
 void scroll_screen(void){
 	uint32_t row_bytes = 16 * fb.pitch;
 	uint32_t move_bytes = (fb.height - 16) * fb.pitch;
 
-	memcpy((void *)framebuffer, (uint8_t *)framebuffer + row_bytes, move_bytes);
+	kmemcpy((void *)framebuffer, (uint8_t *)framebuffer + row_bytes, move_bytes);
 
 	uint32_t *last_row = (uint32_t *)((uint8_t *)framebuffer + move_bytes);
 	uint32_t count = row_bytes / 4;

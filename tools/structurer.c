@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <dirent.h>
+#include <time.h>
 
 #define MIK_MAGIC               0x314B494D
 #define MIK_BLOCK_SIZE          4096
@@ -14,6 +15,8 @@
 
 #define MIK_TYPE_FREE           0x00
 #define MIK_TYPE_FILE           0x01
+#define MIK_TYPE_DIR            0x02
+
 #define MIK_PERM_ALL            0x07
 
 typedef struct __attribute__((packed)) {
@@ -74,8 +77,7 @@ void write_inode(FILE *img, const mik_superblock_t *sb, uint32_t id, const mik_i
 	write_block(img, block, block_buf);
 }
 
-
-void inject_file(FILE *img, const mik_superblock_t *sb, const char *filepath, const char *filename){
+void inject_file(FILE *img, const mik_superblock_t *sb, const char *filepath, const char *filename, uint32_t target_inode){
 	if(strlen(filename) > 28){
 		printf("The file %s has a too long name.\n", filename);
 		return;
@@ -152,26 +154,26 @@ void inject_file(FILE *img, const mik_superblock_t *sb, const char *filepath, co
 	inode.links = 1;
 	inode.size = file_size;
 	inode.first_cluster = clusters[0];
-	inode.parent_inode = MIK_ROOT_INODE;
+	inode.parent_inode = target_inode;
 	write_inode(img, sb, free_inode, &inode);
 
-	mik_inode_t root_in;
-	read_inode(img, sb, MIK_ROOT_INODE, &root_in);
+	mik_inode_t dir_in;
+	read_inode(img, sb, target_inode, &dir_in);
 
-	mik_cluster_t root_cluster;
-	read_block(img, root_in.first_cluster, &root_cluster);
+	mik_cluster_t dir_cluster;
+	read_block(img, dir_in.first_cluster, &dir_cluster);
 
-	mik_dirent_t *entries = (mik_dirent_t *)root_cluster.data;
+	mik_dirent_t *entries = (mik_dirent_t *)dir_cluster.data;
 
 	for(uint32_t i = 0; i < 127; i++){
 		if(entries[i].inode_id == 0){
 			entries[i].inode_id = free_inode;
 			memset(entries[i].name, 0, 28);
 			strncpy(entries[i].name, filename, 28);
-			write_block(img, root_in.first_cluster, &root_cluster);
+			write_block(img, dir_in.first_cluster, &dir_cluster);
 
-			root_in.size += sizeof(mik_dirent_t);
-			write_inode(img, sb, MIK_ROOT_INODE, &root_in);
+			dir_in.size += sizeof(mik_dirent_t);
+			write_inode(img, sb, target_inode, &dir_in);
 			break;
 		}
 	}
@@ -180,11 +182,129 @@ void inject_file(FILE *img, const mik_superblock_t *sb, const char *filepath, co
 	free(clusters);
 }
 
+int get_or_create_dir(FILE *img, const mik_superblock_t *sb, uint32_t parent_inode, const char *dir_name){
+	mik_inode_t parent_in;
+	read_inode(img, sb, parent_inode, &parent_in);
+
+	mik_cluster_t parent_cluster;
+	read_block(img, parent_in.first_cluster, &parent_cluster);
+
+	mik_dirent_t *entries = (mik_dirent_t *)parent_cluster.data;
+
+	int dir_inode_id = -1;
+
+	for(int i = 0; i < 127; i++){
+		if(entries[i].inode_id != 0){
+			if(strcmp(entries[i].name, dir_name) == 0){
+				dir_inode_id = entries[i].inode_id;
+				break;
+			}
+		}
+	}
+
+	if(dir_inode_id < 0){
+		int free_inode = -1;
+		mik_inode_t inode;
+
+		for(uint32_t i = 1; i < sb->inode_count; i++){
+			read_inode(img, sb, i, &inode);
+			if(inode.type == MIK_TYPE_FREE){
+				free_inode = i;
+				break;
+			}
+		}
+		if(free_inode == -1) return -1;
+
+		uint8_t bitmap[MIK_BLOCK_SIZE];
+		read_block(img, sb->bitmap_start, bitmap);
+
+		uint32_t dir_cluster_id = 0;
+		for(uint32_t b = 0; b < sb->total_blocks; b++){
+			if((bitmap[b / 8] & (1 << (b % 8))) == 0){
+				bitmap[b / 8] |= (1 << (b % 8));
+				dir_cluster_id = b;
+				break;
+			}
+		}
+		write_block(img, sb->bitmap_start, bitmap);
+
+		mik_cluster_t dir_cluster;
+		memset(&dir_cluster, 0, sizeof(mik_cluster_t));
+		dir_cluster.next_cluster = MIK_CLUSTER_EOF;
+		write_block(img, dir_cluster_id, &dir_cluster);
+
+		for(uint32_t i = 0; i < 127; i++){
+			if(entries[i].inode_id == 0){
+				entries[i].inode_id = free_inode;
+				memset(entries[i].name, 0, 28);
+				strncpy(entries[i].name, dir_name, 28);
+				break;
+			}
+		}
+
+		mik_inode_t dir_inode;
+		memset(&dir_inode, 0, sizeof(mik_inode_t));
+		dir_inode.type = MIK_TYPE_DIR;
+		dir_inode.perms = MIK_PERM_ALL;
+		dir_inode.links = 1;
+		dir_inode.size = 0;
+		dir_inode.first_cluster = dir_cluster_id;
+		dir_inode.parent_inode = parent_inode;
+		write_inode(img, sb, free_inode, &dir_inode);
+
+		write_block(img, parent_in.first_cluster, &parent_cluster);
+		parent_in.size += sizeof(mik_dirent_t);
+		write_inode(img, sb, parent_inode, &parent_in);
+
+		dir_inode_id = free_inode;
+	}
+
+	return dir_inode_id;
+}
+
 int main(int argc, char **argv){
-	if(argc < 3) return 1;
+	if(argc < 2) return 1;
 
 	FILE *img = fopen(argv[1], "rb+");
 	if(!img) return 1;
+
+	if(argc == 2){
+		srand((unsigned int)time(NULL));
+
+		uint32_t phillips_tv_serial_number = ((uint32_t)rand() << 16) ^ (uint32_t)rand();
+
+		if (phillips_tv_serial_number == 0 || phillips_tv_serial_number == 0x50455445) {
+			phillips_tv_serial_number = 0x12345678;
+		}
+
+		fseek(img, 0x1B8, SEEK_SET);
+		fwrite(&phillips_tv_serial_number, sizeof(uint32_t), 1, img);
+
+		uint32_t marker = 0x50455445;
+		uint32_t current = 0;
+
+		fseek(img, 0, SEEK_END);
+		long img_size = ftell(img);
+
+		for (long pos = 512; pos <= img_size - 4; pos++) {
+			fseek(img, pos, SEEK_SET);
+			fread(&current, sizeof(uint32_t), 1, img);
+
+			if (current == marker) {
+				fseek(img, pos, SEEK_SET);
+				fwrite(&phillips_tv_serial_number, sizeof(uint32_t), 1, img);
+				printf("Patched disk signature at offset 0x%lx\n", pos);
+				break;
+			}
+		}
+		fclose(img);
+		return 0;
+	}
+
+	if(argc < 4){
+		fclose(img);
+		return 1;
+	}
 
 	mik_superblock_t sb;
 	read_block(img, MIK_SUPERBLOCK_BLOCK, &sb);
@@ -194,24 +314,44 @@ int main(int argc, char **argv){
 		return 1;
 	}
 
-	DIR *dir = opendir(argv[2]);
-	if(!dir){
+	DIR *bin_dir = opendir(argv[2]);
+	if(!bin_dir){
 		fclose(img);
 		return 1;
 	}
 
+	DIR *etc_dir = opendir(argv[3]);
+	if(!etc_dir){
+		closedir(bin_dir);
+		fclose(img);
+		return 1;
+	}
+
+	int bin_inode_id = get_or_create_dir(img, &sb, MIK_ROOT_INODE, "bin");
+	int etc_inode_id = get_or_create_dir(img, &sb, MIK_ROOT_INODE, "etc");
+
 	struct dirent *entry;
-	while((entry = readdir(dir)) != NULL){
+	while((entry = readdir(bin_dir)) != NULL){
 		size_t len = strlen(entry->d_name);
 		if(len <= 5 || strcmp(entry->d_name + len - 5, ".sexy") != 0) continue;
 
 		char fullpath[512];
 		snprintf(fullpath, sizeof(fullpath), "%s/%s", argv[2], entry->d_name);
-		inject_file(img, &sb, fullpath, entry->d_name);
-		printf("Injected: %s\n", entry->d_name);
+		inject_file(img, &sb, fullpath, entry->d_name, bin_inode_id);
+		printf("Injected into /bin: %s\n", entry->d_name);
 	}
 
-	closedir(dir);
+	while((entry = readdir(etc_dir)) != NULL){
+		if(strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+
+		char fullpath[512];
+		snprintf(fullpath, sizeof(fullpath), "%s/%s", argv[3], entry->d_name);
+		inject_file(img, &sb, fullpath, entry->d_name, etc_inode_id);
+		printf("Injected into /etc: %s\n", entry->d_name);
+	}
+
+	closedir(bin_dir);
+	closedir(etc_dir);
 	fclose(img);
 	return 0;
 }

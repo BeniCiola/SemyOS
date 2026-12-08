@@ -91,6 +91,53 @@ int mik_lookup(uint32_t dir_inode_id, const char *name){
 }
 
 
+int mik_lookup_path(const char *path){
+	if(path == NULL || path[0] == 0x00) return -1;
+
+	int curr_inode = current_dir_inode;
+	uint32_t i = 0;
+
+	if(path[0] == '/'){
+		curr_inode = 0;
+		i = 1;
+	}
+
+	char part[29];
+
+	while(path[i] != 0x00){
+		while(path[i] == '/') i++;
+		if(path[i] == 0x00) break;
+
+		uint8_t part_i = 0;
+		while(path[i] != '/' && path[i] != 0x00){
+			if(part_i >= 28) return -1;
+			part[part_i++] = path[i++];
+		}
+		part[part_i] = 0x00;
+
+			if(strcmp(part, ".")){
+			continue;
+		}
+		if(strcmp(part, "..")){
+			uint32_t page_phys = pmm_alloc_block();
+			vmm_map_page(page_phys, page_phys, PTE_PCD | PTE_PRESENT | PTE_RW);
+
+			mik_inode_t tmp_in;
+			mik_read_inode(curr_inode, &tmp_in, (uint8_t *)page_phys);
+			curr_inode = tmp_in.parent_inode;
+
+			pmm_free_block(page_phys);
+			continue;
+		}
+
+
+		curr_inode = mik_lookup(curr_inode, part);
+		if(curr_inode < 0) return -1;
+	}
+
+	return curr_inode;
+}
+
 int mik_create(uint32_t parent_inode_id, const char *name, uint8_t type, uint8_t perms){
 	if(strsize(name) > 28) return -2;
 

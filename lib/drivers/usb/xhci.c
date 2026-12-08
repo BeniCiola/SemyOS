@@ -398,6 +398,6 @@ void usb_keepalive_task(void) {
 
 void xhci_start_daemon(void) {
     if (driver_xhci) {
-        task_create(usb_keepalive_task);
+        task_create((void (*)(int, char **))usb_keepalive_task);
     }
 }

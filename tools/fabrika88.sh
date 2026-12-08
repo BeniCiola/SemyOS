@@ -60,7 +60,9 @@ fi
 
 truncate -s 65M semyos.img
 
+
 echo "Done."
+
 
 echo "Compiling .sexy programs..."
 
@@ -71,9 +73,17 @@ if [ -d "./programs/nocompi" ]; then
     done
 fi
 
+
 echo "Initializing first boot..."
 
-timeout -s KILL 3s qemu-system-i386 -m 256M \
+echo "Structuring & Injecting .sexy programs..."
+
+gcc tools/structurer.c -o compifiles/structurer
+./compifiles/structurer semyos.img
+
+echo "Initializing first boot..."
+
+(sleep 3; echo "sendkey y"; sleep 1.5; echo "quit") | qemu-system-i386 -m 256M \
     -drive file=semyos.img,format=raw,index=0,media=disk \
     -drive id=sata1,file=semyos.img,format=raw,if=none,file.locking=off \
     -device ahci,id=ahci \
@@ -81,12 +91,10 @@ timeout -s KILL 3s qemu-system-i386 -m 256M \
     -audiodev none,id=none \
     -device intel-hda \
     -device hda-output,audiodev=none \
-    -display none && true || [ $? -eq 124 ]
+    -display none \
+    -monitor stdio > /dev/null
 
-echo "Injecting .sexy programs..."
-
-gcc tools/injector.c -o compifiles/injector
-./compifiles/injector semyos.img programs/SEXY/
+./compifiles/structurer semyos.img programs/SEXY/ etc/
 
 executer_pro_max() {
 	read -p "Run Semyorka image? (Y/n): " execute

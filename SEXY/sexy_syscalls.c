@@ -8,13 +8,8 @@ void syscall_handler(syscall_regs_t *regs){
 			task_exit();
 			break;
 
-
 		case SYS_CLEAR: // EBX = r | ECX = g | EDX = b | EDI = a
 			clear_screen(regs->ebx & 0xFF, regs->ecx & 0xFF, regs->edx & 0xFF, regs->edi & 0xFF);
-			break;
-
-		case SYS_PUTPIXEL: // EBX = r | ECX = g | EDX = b | EDI = a
-			put_pixel(regs->ebx & 0xFF, regs->ecx & 0xFF, regs->edx & 0xFF, regs->edi & 0xFF);
 			break;
 
 		case SYS_PRINT: // EBX = str
@@ -26,23 +21,27 @@ void syscall_handler(syscall_regs_t *regs){
 			print_posy = regs->edx;
 			break;
 
-
 		case SYS_GETKEY: // EAX = return
-		    while (kbd_ring_buffer_is_empty(&kbd_buffer)) {
-		        __asm__ volatile("sti; hlt");
-		    }
-		    regs->eax = kbd_ring_buffer_pop(&kbd_buffer);
-		    break;
+			while (kbd_ring_buffer_is_empty(&kbd_buffer)) {
+				__asm__ volatile("sti; hlt");
+			}
+			regs->eax = kbd_ring_buffer_pop(&kbd_buffer);
+			break;
 
-
-		case SYS_OPEN: // EBX = name | ECX = flags | EAX = return
+		case SYS_OPEN: // EBX = path | ECX = flags | EAX = return
 			{
+			const char *full_path = (const char *)regs->ebx;
+			if(full_path == NULL || full_path[0] == 0x00){
+				regs->eax = -1;
+				break;
+			}
+
 			int id = -2;
 			int slot = 0;
 
 			for(; slot < MAX_PROC_FDS; slot++){
 				if(current_task->fd_table[slot].used == 0){
-					id = mik_lookup(current_dir_inode, (const char *)regs->ebx);
+					id = mik_lookup_path(full_path);
 					break;
 				}
 			}
@@ -53,10 +52,62 @@ void syscall_handler(syscall_regs_t *regs){
 			}
 
 			if(id == -1 && (regs->ecx & O_CREAT)){
-				mik_create(current_dir_inode, (const char *)regs->ebx, MIK_TYPE_FILE, MIK_PERM_READ | MIK_PERM_WRITE);
-			}
+				int barrita_final = -1;
+				uint16_t i = 0;
 
-			id = mik_lookup(current_dir_inode, (const char *)regs->ebx);
+				while(full_path[i] != 0x00){
+					if(full_path[i] == '/'){
+						barrita_final = i;
+					}
+					i++;
+				}
+
+				if(barrita_final == -1){
+					mik_create(current_dir_inode, full_path, MIK_TYPE_FILE, MIK_PERM_READ | MIK_PERM_WRITE);
+				} else {
+					uint8_t name_i = 0;
+					char name[29];
+					const char *name_ptr = full_path + barrita_final + 1;
+
+					while(name_ptr[name_i] != 0x00){
+						if(name_i >= 28){
+							regs->eax = -3;
+							break;
+						}
+						name[name_i] = name_ptr[name_i];
+						name_i++;
+					}
+					if(name_i >= 28) break;
+					name[name_i] = 0x00;
+
+					int parent_inode = current_dir_inode;
+
+					if(barrita_final == 0){
+						parent_inode = 0;
+					} else {
+						if(barrita_final >= 512){
+							regs->eax = -4;
+							break;
+						}
+						char dir_path[512];
+						for(int p = 0; p < barrita_final; p++){
+							dir_path[p] = full_path[p];
+						}
+						dir_path[barrita_final] = 0x00;
+
+						parent_inode = mik_lookup_path(dir_path);
+					}
+
+					if(parent_inode < 0){
+						regs->eax = -1;
+						break;
+					}
+
+					mik_create(parent_inode, name, MIK_TYPE_FILE, MIK_PERM_READ | MIK_PERM_WRITE);
+				}
+
+				id = mik_lookup_path(full_path);
+			}
 
 			if(id < 0){
 				regs->eax = id;
@@ -70,7 +121,6 @@ void syscall_handler(syscall_regs_t *regs){
 
 			regs->eax = slot;
 			}
-
 			break;
 
 		case SYS_READ: // EBX = fd | ECX = buf | EDX = count | EAX = return
@@ -108,7 +158,7 @@ void syscall_handler(syscall_regs_t *regs){
 
 			mik_read(f->inode_id, tmp, inode.size);
 
-			memcpy((void *)regs->ecx, tmp + f->offset, to_read);
+			kmemcpy((void *)regs->ecx, tmp + f->offset, to_read);
 			kfree(tmp);
 
 			f->offset += to_read;
@@ -166,7 +216,7 @@ void syscall_handler(syscall_regs_t *regs){
 				mik_read(f->inode_id, tmp, inode.size);
 			}
 
-			memcpy(tmp + f->offset, (void *)regs->ecx, regs->edx);
+			kmemcpy(tmp + f->offset, (void *)regs->ecx, regs->edx);
 
 			int w = mik_write(f->inode_id, tmp, new_size);
 			kfree(tmp);
@@ -194,6 +244,50 @@ void syscall_handler(syscall_regs_t *regs){
 
 			break;
 
+		case SYS_SBRK: // EBX = increment | EAX = return
+			{
+			uint32_t old_end = current_task->heap_end;
+
+			if(regs->ebx == 0){
+				regs->eax = old_end;
+				break;
+			}
+
+			uint32_t new_end = old_end + regs->ebx;
+
+			uint32_t page_start = (old_end + 0xFFF) & ~0xFFF;
+			uint32_t page_end   = (new_end + 0xFFF) & ~0xFFF;
+
+			bool failed = false;
+			for(uint32_t virt = page_start; virt < page_end; virt += 0x1000){
+				uint32_t page_phys = pmm_alloc_block();
+				if(!page_phys){
+					failed = true;
+					break;
+				}
+
+				uint8_t *buf = (uint8_t *)page_phys;
+				for(uint32_t b = 0; b < 4096; b++){
+					buf[b] = 0;
+				}
+
+				vmm_map_page_in_dir(current_task->page_dir, virt, page_phys, PTE_PRESENT | PTE_RW);
+			}
+
+			if(failed){
+				regs->eax = 0;
+				break;
+			}
+
+			uint32_t cr3;
+			__asm__ volatile("mov %%cr3, %0" : "=r"(cr3));
+			__asm__ volatile("mov %0, %%cr3" :: "r"(cr3) : "memory");
+
+			current_task->heap_end = new_end;
+			regs->eax = old_end;
+			}
+
+			break;
 
 		default:
 			break;

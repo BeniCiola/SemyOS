@@ -59,7 +59,7 @@ void kfree(void* ptr){
     block->is_free = 1;
 }
 
-void* memcpy(void *dest, const void *src, size_t n){
+void* kmemcpy(void *dest, const void *src, size_t n){
 	uint8_t *d = (uint8_t *)dest;
 	const uint8_t *s = (const uint8_t *)src;
 
@@ -70,6 +70,43 @@ void* memcpy(void *dest, const void *src, size_t n){
 
 	while(n > 0){
 		*d++ = *s++; n--;
+	}
+
+	return dest;
+}
+
+void* krealloc(void *ptr, size_t new_size){
+	if(ptr == NULL) return kmalloc(new_size);
+
+	if(new_size == 0){
+		kfree(ptr);
+		return NULL;
+	}
+
+	BlockHeader* block = ((BlockHeader*)ptr) - 1;
+	if(block->size >= new_size) return ptr;
+
+	void *new_ptr = kmalloc(new_size);
+	if(new_ptr == NULL) return NULL;
+
+	kmemcpy(new_ptr, ptr, block->size);
+	kfree(ptr);
+
+	return new_ptr;
+}
+
+void* memset(void *dest, int val, size_t n){
+	uint8_t *d = (uint8_t *)dest;
+	uint8_t byte = (uint8_t)val;
+	uint32_t word = byte | (byte << 8) | (byte << 16) | (byte << 24);
+
+	while(n >= 4){
+		*(uint32_t *)d = word;
+		d += 4; n -= 4;
+	}
+
+	while(n > 0){
+		*d++ = byte; n--;
 	}
 
 	return dest;

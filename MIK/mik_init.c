@@ -145,16 +145,42 @@ int mik_mount(void){
 	} else if(sb->magic == 0){
 		print_str((uint8_t *)"MIK File System not instaled.", 255, 255, 255, 255);
 		crlf_cursor();
-		print_str((uint8_t *)"Installing MIKFS...", 255, 255, 255, 255);
-		crlf_cursor();
 
-		if(!mik_format()){
-			print_str((uint8_t *)"An disk error has ocurred. Entering in sleep mode.", 255, 10, 10, 255);
-			while(1){
-				__asm__ volatile("hlt");
+		kbd_ring_buffer_init(&kbd_buffer);
+
+		while(1){
+			__asm__ volatile("cli");
+			if(kbd_ring_buffer_is_empty(&kbd_buffer)){
+				__asm__ volatile("sti; hlt" ::: "memory");
+				continue;
+			}
+			__asm__ volatile("sti");
+
+			uint8_t l = kbd_ring_buffer_pop(&kbd_buffer);
+
+			if(l >= 'A' && l <= 'Z'){
+				l += 32;
+			}
+
+			if(l == 'y'){
+				print_str((uint8_t *)"Installing MIKFS...", 255, 255, 255, 255);
+				crlf_cursor();
+
+				if(!mik_format()){
+					print_str((uint8_t *)"An disk error has ocurred. Entering in sleep mode.", 255, 10, 10, 255);
+					while(1){
+						__asm__ volatile("hlt");
+					}
+				}
+				mik_read_block(0, buf);
+				break;
+			} else if(l == 'n'){
+				print_str((uint8_t *)"Entering in sleep mode...", 255, 255, 255, 255);
+				while(1){
+					__asm__ volatile("hlt");
+				}
 			}
 		}
-		mik_read_block(0, buf);
 	}
 
 	mik_sb = sb;

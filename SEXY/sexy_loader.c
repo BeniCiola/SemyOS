@@ -1,9 +1,11 @@
-task_t *sexy_load(const char *name){
-	int id = mik_lookup(current_dir_inode, name);
+task_t *sexy_load(const char *name, const char *args, bool silent){
+	int id = mik_lookup_path(name);
 
 	if(id < 0){
-		crlf_cursor();
-		print_str((uint8_t *)"The file doesn't exist.", 255, 50, 50, 255);
+		if(!silent){
+			crlf_cursor();
+			print_str((uint8_t *)"The file doesn't exist.", 255, 50, 50, 255);
+		}
 		return NULL;
 	}
 
@@ -87,7 +89,7 @@ task_t *sexy_load(const char *name){
 		if(copied < hdr->code_size){
 			uint32_t chunk = hdr->code_size - copied;
 			if(chunk > 4096) chunk = 4096;
-			memcpy(dest, file_buf + sizeof(sexy_header_t) + copied, chunk);
+			kmemcpy(dest, file_buf + sizeof(sexy_header_t) + copied, chunk);
 			copied += chunk;
 		}
 
@@ -99,7 +101,8 @@ task_t *sexy_load(const char *name){
 
 	preempt_disable();
 
-	task_t *proc = task_create((void (*)(void))entry);
+	task_t *proc = task_create((void (*)(int, char **))entry);
+	task_setup_args(proc, args);
 	if(!proc){
 		preempt_enable();
 		vmm_destroy_address_space(proc_pd);
@@ -107,6 +110,7 @@ task_t *sexy_load(const char *name){
 	}
 
 	proc->page_dir = proc_pd;
+	proc->heap_end = USER_PROC_BASE + (num_pages * 0x1000);
 
 	preempt_enable();
 	return proc;

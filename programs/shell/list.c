@@ -1,10 +1,11 @@
-#define TOTAL_SHELL_COMMANDS 16
+#define TOTAL_SHELL_COMMANDS 17
 
 typedef void (*CommandFunc)(char *args);
 
 typedef struct {
 	char *name;
 	bool args;
+	bool varargs;
 	uint8_t args_num;
 	CommandFunc function;
 	const char *description;
@@ -513,14 +514,14 @@ void shell_command_chmod(char *args){
 
 // COMMAND IGNITE---------------------------------------------
 void shell_command_ignite(char *args){
-	char name[29];
+	char name[512];
 
-	uint8_t i = 0;
+	uint16_t i = 0;
 
-	for(; args[i] != 0; i++){
-		if(i >= 28){
+	for(; args[i] != 0 && args[i] != ' '; i++){
+		if(i >= 511){
 			crlf_cursor();
-			print_str((uint8_t *)"Error [size]: The name is too long.", 255, 50, 50, 255);
+			print_str((uint8_t *)"Error [size]: The path is too long.", 255, 50, 50, 255);
 
 			return;
 		}
@@ -528,9 +529,20 @@ void shell_command_ignite(char *args){
 		name[i] = args[i];
 	} name[i] = 0;
 
+	char real_args[512];
+	uint16_t k = 0;
+
+	while(args[i] == ' ') i++;
+
+	while(args[i] != 0x00 && k < 511){
+		real_args[k] = args[i];
+
+		k++; i++;
+	} real_args[k] = 0x00;
+
 	task_t *shell_task = current_task;
 
-	task_t *proc = sexy_load(name);
+	task_t *proc = sexy_load(name, real_args, false);
 
 	if(proc == NULL){
 		return;
@@ -594,22 +606,31 @@ void shell_command_ls(char *args){
 }
 
 
+// COMMAND PATHSRC-----------------------------------------
+void shell_command_pathsrc(char *args){
+	(void)args;
+
+	path_env = path_source();
+}
+
+
 // COMMANDS LIST-------------------------------------------
 Command commands_list[TOTAL_SHELL_COMMANDS] = {
-	{"slava",     false, 0, shell_command_slava,     "GLORY TO THE URSS!"},
-	{"clear",     false, 0, shell_command_clear,     "Clears the terminal screen."},
-	{"echo",      true,  1, shell_command_echo,      "Prints text in terminal. (echo <text>)"},
-	{"reboot",    false, 0, shell_command_reboot,    "Reboots the system."},
-	{"audiotest", false, 0, shell_command_audiotest, "Plays a 1 second long pip."},
-	{"ishere",    true,  1, shell_command_ishere,    "'Is this file/directory in this directory?' (ishere <name.ext>)"},
-	{"mkdir",     true,  1, shell_command_mkdir,     "Creates a new directory. (mkdir <name>)"},
-	{"touch",     true,  1, shell_command_touch,     "Creates a new file. (touch <name>)"},
-	{"mv",        true,  2, shell_command_mv,        "Move things to another directories. (mv <thing_here> <destine_rout>)"},
-	{"rm",        true,  2, shell_command_rm,        "Remove files and directories. (rm <f/d> <name>)"},
-	{"cd",        true,  1, shell_command_cd,        "Changes the current directory. (cd <dir>)"},
-	{"chmod",     true,  3, shell_command_chmod,     "Changes file permissions. (chmod <file> <perm> <state>)"},
-	{"ignite",    true,  1, shell_command_ignite,    "Runs a .sexy executable. (ignite <program.sexy>)"},
-	{"ls",        false, 0, shell_command_ls,        "Lists directory contents."},
-	{"help",      false, 0, shell_command_help,      "Displays the list of available commands."},
-	{NULL,        false, 0, NULL,                    NULL}
+	{"slava",     false, false, 0, shell_command_slava,     "GLORY TO THE URSS!"},
+	{"clear",     false, false, 0, shell_command_clear,     "Clears the terminal screen."},
+	{"echo",      true,  true,  0, shell_command_echo,      "Prints text in terminal. (echo <text>)"},
+	{"reboot",    false, false, 0, shell_command_reboot,    "Reboots the system."},
+	{"audiotest", false, false, 0, shell_command_audiotest, "Plays a 1 second long pip."},
+	{"ishere",    true,  false, 1, shell_command_ishere,    "'Is this file/directory in this directory?' (ishere <name.ext>)"},
+	{"mkdir",     true,  false, 1, shell_command_mkdir,     "Creates a new directory. (mkdir <name>)"},
+	{"touch",     true,  false, 1, shell_command_touch,     "Creates a new file. (touch <name>)"},
+	{"mv",        true,  false, 2, shell_command_mv,        "Move things to another directories. (mv <thing_here> <destine_rout>)"},
+	{"rm",        true,  false, 2, shell_command_rm,        "Remove files and directories. (rm <f/d> <name>)"},
+	{"cd",        true,  false, 1, shell_command_cd,        "Changes the current directory. (cd <dir>)"},
+	{"chmod",     true,  false, 3, shell_command_chmod,     "Changes file permissions. (chmod <file> <perm> <state>)"},
+	{"ignite",    true,  true,  0, shell_command_ignite,    "Runs a .sexy executable. (ignite <program.sexy>)"},
+	{"ls",        false, false, 0, shell_command_ls,        "Lists directory contents."},
+	{"help",      false, false, 0, shell_command_help,      "Displays the list of available commands."},
+	{"pathsrc",   false, false, 0, shell_command_pathsrc,   "Update the path."},
+	{NULL,        false, false, 0, NULL,                    NULL}
 };

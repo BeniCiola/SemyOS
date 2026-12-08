@@ -1,4 +1,4 @@
-#define STACK_SIZE 4096
+#define STACK_SIZE 65536
 
 typedef enum {
 	TASK_READY,
@@ -13,12 +13,16 @@ typedef struct task {
 	task_state_t state;
 
 	void *prog_mem;
-	void (*entry)(void);
+	void (*entry)(int argc, char **argv);
 
 	uint8_t *stack;
 	struct task *next;
 	struct task *parent;
 	uint32_t *page_dir;
+	uint32_t heap_end;
+
+	int argc;
+	char **argv;
 
 	file_descriptor_t fd_table[MAX_PROC_FDS];
 } task_t;
@@ -41,7 +45,6 @@ void task_bootstrap(void);
 void task_exit(void);
 void task_reap_terminated(void);
 
-
 void task_prepare_stack(task_t *task)
 {
 	uintptr_t top = (uintptr_t)(task->stack + STACK_SIZE);
@@ -58,7 +61,6 @@ void task_prepare_stack(task_t *task)
 	task->esp = sp;
 }
 
-
 void task_reap_terminated(void){
 	preempt_disable();
 
@@ -72,15 +74,14 @@ void task_reap_terminated(void){
 			task_t *dead = cur;
 
 			if (dead->page_dir != NULL && dead->page_dir != page_directory) {
-    			vmm_destroy_address_space(dead->page_dir);
+				vmm_destroy_address_space(dead->page_dir);
 			}
-
 
 			cur = cur->next;
 			prev->next = cur;
 
 			if (dead->stack != NULL) {
-			    kfree(dead->stack);
+				kfree(dead->stack);
 			}
 			kfree(dead);
 		} else {
@@ -92,8 +93,7 @@ void task_reap_terminated(void){
 	preempt_enable();
 }
 
-
-task_t *task_create(void (*entry)(void)){
+task_t *task_create(void (*entry)(int argc, char **argv)){
 	if (!scheduler_ready || entry == NULL)
 		return NULL;
 
@@ -116,6 +116,9 @@ task_t *task_create(void (*entry)(void)){
 	task->next = NULL;
 	task->prog_mem = NULL;
 	task->page_dir = page_directory;
+	task->argc = 0;
+	task->argv = NULL;
+	task->heap_end = 0;
 
 	for(int i = 0; i < MAX_PROC_FDS; i++){
 		task->fd_table[i].used = 0;
@@ -137,16 +140,14 @@ task_t *task_create(void (*entry)(void)){
 	return task;
 }
 
-
 void task_bootstrap(void)
 {
-    __asm__ volatile ("sti");
+	__asm__ volatile ("sti");
 
-    current_task->entry();
+	current_task->entry(current_task->argc, current_task->argv);
 
-    task_exit();
+	task_exit();
 }
-
 
 void task_exit(void)
 {
@@ -171,4 +172,62 @@ void task_exit(void)
 	while(1){
 		__asm__ volatile ("sti; hlt");
 	}
+}
+
+void task_setup_args(task_t *task, const char *args)
+{
+	uintptr_t top = (uintptr_t)(task->stack + STACK_SIZE);
+
+	if (args == NULL || args[0] == '\0') {
+		task->argc = 0;
+		task->argv = NULL;
+		task_prepare_stack(task);
+		return;
+	}
+
+	char *temp_ptrs[64];
+	int argc = 0;
+	uint32_t i = 0;
+
+	while (args[i] != '\0' && argc < 64) {
+		while (args[i] == ' ') i++;
+		if (args[i] == '\0') break;
+
+		uint32_t start = i;
+		while (args[i] != ' ' && args[i] != '\0') i++;
+		uint32_t len = i - start;
+
+		top -= (len + 1);
+		char *dest = (char *)top;
+
+		for (uint32_t j = 0; j < len; j++) {
+			dest[j] = args[start + j];
+		}
+		dest[len] = '\0';
+
+		temp_ptrs[argc++] = dest;
+	}
+
+	top &= ~3;
+
+	top -= (argc + 1) * sizeof(char *);
+	char **argv = (char **)top;
+
+	for (int j = 0; j < argc; j++) {
+		argv[j] = temp_ptrs[j];
+	}
+	argv[argc] = NULL;
+
+	task->argc = argc;
+	task->argv = argv;
+
+	uint32_t *sp = (uint32_t *)top;
+	*--sp = 0;
+	*--sp = (uint32_t)(uintptr_t)task_bootstrap;
+	*--sp = 0;
+	*--sp = 0;
+	*--sp = 0;
+	*--sp = 0;
+
+	task->esp = sp;
 }

@@ -17,7 +17,7 @@ start:
     mov byte [es:1], 0x07
 
     xor ax, ax
-    mov es, ax 
+    mov es, ax
 
     mov si, dap
     mov dl, [boot_drive]
@@ -36,7 +36,7 @@ start:
 	cmp	ax, 0x004F
 	jne	vbe_error
 
-	mov	edx, [0x7E00 + 0x28] 
+	mov	edx, [0x7E00 + 0x28]
 
 	mov	ax, 0x4F02
 	mov	bx, 0x4118

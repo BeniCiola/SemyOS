@@ -4,6 +4,8 @@
 #define AHCI_DEV_PM   3
 #define AHCI_DEV_SATAPI 4
 
+uint32_t volatile expected_phillips_tv_serial_number = 0x50455445;
+
 typedef volatile struct {
 	uint32_t clb;
 	uint32_t clbu;
@@ -71,6 +73,7 @@ ahci_device_t ahci_controller;
 uint8_t driver_ahci = 0;
 ahci_port_t *boot_sata_disk = NULL;
 
+int ahci_read(ahci_port_t *port, uint64_t lba, uint16_t count, void *buf);
 
 void ahci_stop_cmd(ahci_port_t *port){
 	port->cmd &= ~(1 << 0);
@@ -276,9 +279,21 @@ void ahci_detect_ports(ahci_abar_t *abar){
 			crlf_cursor();
 
 			if(dev_type == AHCI_DEV_SATA){
-				if(boot_sata_disk == NULL){
-					boot_sata_disk = port;
+				uint32_t page_phys = pmm_alloc_block();
+				vmm_map_page(page_phys, page_phys, PTE_CACHE_DISABLE | PTE_PRESENT | PTE_RW);
+
+				if(ahci_read(port, 0, 1, (void *)page_phys)){
+					uint32_t disk_sig = *(uint32_t *)((uint8_t *)page_phys + 0x1B8);
+
+					if(disk_sig == expected_phillips_tv_serial_number && boot_sata_disk == NULL){
+						boot_sata_disk = port;
+						pmm_free_block(page_phys);
+						continue;
+					}
 				}
+
+				pmm_free_block(page_phys);
+				ahci_stop_cmd(port);
 			} else {
 				ahci_stop_cmd(port);
 			}
