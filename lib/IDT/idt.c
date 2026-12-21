@@ -150,6 +150,10 @@ void isr_handler(isr_regs_t *regs){
 	print_str((uint8_t *)exception_messages[regs->int_no], 255, 50, 50, 255);
 	crlf_cursor();
 
+	static uint32_t last_cr2 = 0;
+	static uint32_t last_pf_err = 0;
+	static uint32_t pf_count = 0;
+
 	if(regs->int_no == 14){
 		print_str((uint8_t *)": ", 255, 50, 50, 255);
 
@@ -160,6 +164,15 @@ void isr_handler(isr_regs_t *regs){
 		put_hex24((addr >> 16) & 0xFF, 144, 213, 255, 255);
 		put_hex24((addr >> 8) & 0xFF, 144, 213, 255, 255);
 		put_hex24(addr & 0xFF, 144, 213, 255, 255);
+
+		__asm__ volatile("mov %%cr2, %0" : "=r"(last_cr2));
+		last_pf_err = regs->err_code;
+		pf_count++;
+
+		print_str((uint8_t *)" err=", 255, 255, 144, 255);
+		put_hex24((last_pf_err >> 16) & 0xFF, 255, 255, 144, 255);
+		put_hex24((last_pf_err >> 8) & 0xFF, 255, 255, 144, 255);
+		put_hex24(last_pf_err & 0xFF, 255, 255, 144, 255);
 	}
 
 	if(current_task != NULL && current_task != &boot_task){

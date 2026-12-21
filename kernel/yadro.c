@@ -73,6 +73,7 @@
 	char* path_env;
 
 	void* kmalloc(size_t size);
+	uint32_t pmm_alloc_block(void);
 
 // Kernel Libraries
 #define FONT8x16_IMPLEMENTATION
@@ -194,6 +195,13 @@ __attribute__((section(".init"))) void _zazhiganiye(void){
 	print_str((uint8_t *)"Virtual memory initialized.", 255, 255, 255, 255);
 	crlf_cursor();
 
+	print_str((uint8_t *)"Initializing backbuffer...", 255, 255, 255, 255);
+	crlf_cursor();
+
+	video_init_backbuffer();
+
+	print_str((uint8_t *)"Backbuffer initialized.", 255, 255, 255, 255);
+	crlf_cursor();
 
 	print_str((uint8_t *)"Initializing SATA AHCI driver...", 255, 255, 255, 255);
 	crlf_cursor();

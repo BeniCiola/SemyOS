@@ -21,5 +21,6 @@ typedef struct __attribute__((packed)) {
 #define SYS_WRITE     7
 #define SYS_CLOSE     8
 #define SYS_SBRK      9
+#define SYS_FLIP     10
 
 #endif

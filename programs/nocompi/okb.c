@@ -3,13 +3,11 @@
 uint16_t x = 0;
 uint16_t y = 16;
 uint32_t len = 0;
-uint32_t cursor;
+uint32_t cursor = 0;
+uint32_t scroll_row = 0;
 bool modified = false;
 
 void update_screen(char *filename, char *buf){
-	x = 0;
-	y = 16;
-
 	static uint8_t name_size = 0;
 
 	if(name_size == 0){
@@ -17,6 +15,26 @@ void update_screen(char *filename, char *buf){
 			name_size++;
 		}
 	}
+
+	uint32_t cx = 0;
+	uint32_t cursor_row = 0;
+
+	for(uint32_t i = 0; i < cursor; i++){
+		if(buf[i] == '\n'){
+			cx = 0; cursor_row++;
+		} else if(buf[i] == '\t'){
+			cx += 32 - (cx % 32);
+		} else {
+			cx += 8;
+		}
+
+		if(cx >= 1024){
+			cx = 0; cursor_row++;
+		}
+	}
+
+	if(cursor_row < scroll_row) scroll_row = cursor_row;
+	if(cursor_row >= scroll_row + 45) scroll_row = cursor_row - 44;
 
 	clear(18, 20, 28, 255);
 
@@ -31,36 +49,66 @@ void update_screen(char *filename, char *buf){
 		print("*");
 	}
 
+	static bool premodified = false;
+
+	if(premodified == true && modified == false){
+		set_cursor(468, 736);
+		print("File saved.");
+	}
+
+	premodified = modified;
+
 	set_cursor(0, 752);
 	print("[^S] Save File | [Esc] Close File");
 
+	x = 0;
+	uint32_t current_row = 0;
+
 	for(uint32_t i = 0; i <= len; i++){
-		set_cursor(x, y);
+		if(current_row >= scroll_row + 45) break;
 
-		if(y >= 752) break;
+		if(current_row >= scroll_row){
+			uint16_t screen_y = 16 + ((current_row - scroll_row) * 16);
 
-		if(i == cursor) print("_");
-		if(i == len) break;
+			if(i == cursor){
+				set_cursor(x, screen_y);
+				print("_");
+			}
+			if(i == len) break;
+
+			if(buf[i] != '\n' && buf[i] != '\t'){
+				char character[2] = {buf[i], '\0'};
+				set_cursor(x, screen_y);
+				print(character);
+			}
+		} else {
+			if(i == len) break;
+		}
 
 		if(buf[i] == '\n'){
 			x = 0;
-			y += 16;
+			current_row++;
+		} else if(buf[i] == '\t'){
+			x += 32 - (x % 32);
+			if(x >= 1024){
+				x = 0;
+				current_row++;
+			}
 		} else {
-			char character[2] = {buf[i], '\0'};
-			print(character);
 			x += 8;
 			if(x >= 1024){
 				x = 0;
-				y += 16;
-		    }
+				current_row++;
+			}
 		}
 	}
+	flip();
 }
 
 void main(int argc, char **argv){
 	cursor = len;
 
-	if(argc == 0){
+	if(argc == 0 || argc > 1){
 		print("Usage: okb <file>");
 		exit();
 	}
@@ -125,13 +173,15 @@ void main(int argc, char **argv){
 		}
 		else if(key == KEY_ESC){
 			if(modified){
-				set_cursor(312, 736);
+				set_cursor(412, 736);
 				print("Exit without saving? Y/N:");
+				flip();
 
 				while(1){
 					key = getkey();
 					if(key == 'y'){
 						clear(0, 0, 0, 255);
+						flip();
 						set_cursor(0, -16);
 						free(buf);
 						exit();
@@ -142,6 +192,7 @@ void main(int argc, char **argv){
 				}
 			} else {
 			    clear(0, 0, 0, 255);
+			    flip();
 			    set_cursor(0, -16);
 			    free(buf);
 			    exit();
@@ -155,15 +206,7 @@ void main(int argc, char **argv){
 
 			modified = false;
 			update_screen(filename, buf);
-		}
-		else if(key == KEY_LEFT && cursor > 0){
-			cursor--;
-			update_screen(filename, buf);
-		} else if(key == KEY_RIGHT && cursor < len){
-			cursor++;
-			update_screen(filename, buf);
-		}
-		else if(key == '\b' && cursor > 0){
+		} else if(key == '\b' && cursor > 0){
 			for (uint32_t i = cursor - 1; i < len; i++) {
 			    buf[i] = buf[i + 1];
 			}
@@ -171,6 +214,44 @@ void main(int argc, char **argv){
 			len--;
 			modified = true;
 			update_screen(filename, buf);
+		}
+
+		if(key == KEY_LEFT && cursor > 0){
+			cursor--;
+			update_screen(filename, buf);
+		} else if(key == KEY_RIGHT && cursor < len){
+			cursor++;
+			update_screen(filename, buf);
+		}
+
+		uint32_t line_start = cursor;
+		while(line_start > 0 && buf[line_start - 1] != '\n') line_start--;
+		uint32_t col = cursor - line_start;
+
+		if(key == KEY_UP && line_start > 0){
+			uint32_t prev_end = line_start - 1;
+			uint32_t prev_start = prev_end;
+			while(prev_start > 0 && buf[prev_start - 1] != '\n') prev_start--;
+
+			uint32_t prev_len = prev_end - prev_start;
+
+			cursor = prev_start + ((col < prev_len) ? col : prev_len);
+			update_screen(filename, buf);
+		} else if(key == KEY_DOWN){
+			uint32_t line_end = cursor;
+			while(line_end < len && buf[line_end] != '\n') line_end++;
+
+			if(line_end < len){
+				uint32_t next_start = line_end + 1;
+				uint32_t next_end = next_start;
+
+				while(next_end < len && buf[next_end] != '\n') next_end++;
+
+				uint32_t next_len = next_end - next_start;
+				cursor = next_start + ((col < next_len) ? col : next_len);
+
+				update_screen(filename, buf);
+			}
 		}
 	}
 

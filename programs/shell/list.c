@@ -41,7 +41,7 @@ void shell_command_clear(char *args){
 // COMMAND ECHO--------------------------------------------
 void shell_command_echo(char *args){
 	crlf_cursor();
-	print_str((const uint8_t *)args, 255, 255, 255, 255);
+	print_str((uint8_t *)args, 255, 255, 255, 255);
 }
 
 

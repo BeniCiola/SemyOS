@@ -75,7 +75,6 @@ int mik_format(void){
 		return 0;
 	}
 
-
 	pmm_free_block(page_phys);
 	return 1;
 }
@@ -88,63 +87,36 @@ int mik_mount(void){
 	vmm_map_page(page_phys, page_phys, PTE_PCD | PTE_PRESENT | PTE_RW);
 	uint8_t *buf = (uint8_t *)page_phys;
 
-	if(!mik_read_block(0, buf)){
-		sleep_millis(50);
-		if(!mik_read_block(0, buf)){
-			print_str((uint8_t *)"Cannot read disk. Entering in sleep mode...", 255, 10, 10, 255);
-			while(1){
-				__asm__ volatile("hlt");
-			}
+	int init_read_ok = 0;
+	for (int attempt = 0; attempt < 10; attempt++) {
+		if (mik_read_block(0, buf)) {
+			init_read_ok = 1;
+			break;
+		}
+		sleep_millis(100);
+	}
+
+	if (!init_read_ok) {
+		print_str((uint8_t *)"Cannot read disk. Entering in sleep mode...", 255, 10, 10, 255);
+		crlf_cursor();
+		while(1){
+			__asm__ volatile("hlt");
 		}
 	}
 
 	mik_superblock_t *sb = (mik_superblock_t *)buf;
-	if(sb->magic != MIK_MAGIC && sb->magic != 0){
-		print_str((uint8_t *)"Not compatible MIK version.", 255, 10, 10, 255);
-		crlf_cursor();
-
-		kbd_ring_buffer_init(&kbd_buffer);
-
-		print_str((uint8_t *)"Mount a compatible version? (Y/N)", 255, 255, 255, 255);
-		crlf_cursor();
-
-		while(1){
-			__asm__ volatile("cli");
-			if(kbd_ring_buffer_is_empty(&kbd_buffer)){
-				__asm__ volatile("sti; hlt" ::: "memory");
-				continue;
-			}
-			__asm__ volatile("sti");
-
-			uint8_t l = kbd_ring_buffer_pop(&kbd_buffer);
-
-			if(l >= 'A' && l <= 'Z'){
-				l += 32;
-			}
-
-			if(l == 'y'){
-				print_str((uint8_t *)"Mounting a compatible version...", 255, 255, 255, 255);
-				crlf_cursor();
-
-				if(!mik_format()){
-					print_str((uint8_t *)"An disk error has ocurred. Entering in sleep mode.", 255, 10, 10, 255);
-					while(1){
-						__asm__ volatile("hlt");
-					}
-				}
-				mik_read_block(0, buf);
-
-				break;
-			} else if(l == 'n'){
-				print_str((uint8_t *)"Entering in sleep mode.", 255, 255, 255, 255);
-				while(1){
-					__asm__ volatile("hlt");
-				}
-			}
+	if(sb->magic != MIK_MAGIC){
+		if(sb->magic != 0){
+			print_str((uint8_t *)"Not compatible MIK version.", 255, 10, 10, 255);
+			crlf_cursor();
+			print_str((uint8_t *)"Mount a compatible version? (Y/N)", 255, 255, 255, 255);
+			crlf_cursor();
+		} else {
+			print_str((uint8_t *)"MIK File System not instaled.", 255, 255, 255, 255);
+			crlf_cursor();
+			print_str((uint8_t *)"Mount a compatible version? (Y/N)", 255, 255, 255, 255);
+			crlf_cursor();
 		}
-	} else if(sb->magic == 0){
-		print_str((uint8_t *)"MIK File System not instaled.", 255, 255, 255, 255);
-		crlf_cursor();
 
 		kbd_ring_buffer_init(&kbd_buffer);
 
@@ -172,7 +144,12 @@ int mik_mount(void){
 						__asm__ volatile("hlt");
 					}
 				}
-				mik_read_block(0, buf);
+				if(!mik_read_block(0, buf)){
+					print_str((uint8_t *)"Cannot read disk after format.", 255, 10, 10, 255);
+					while(1){
+						__asm__ volatile("hlt");
+					}
+				}
 				break;
 			} else if(l == 'n'){
 				print_str((uint8_t *)"Entering in sleep mode...", 255, 255, 255, 255);
@@ -183,8 +160,12 @@ int mik_mount(void){
 		}
 	}
 
-	mik_sb = sb;
+	static mik_superblock_t mik_sb_data;
+	mik_sb_data = *sb;
+	mik_sb = &mik_sb_data;
 	mik_mounted = 1;
+
+	pmm_free_block(page_phys);
 
 	return 1;
 }

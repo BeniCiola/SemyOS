@@ -167,7 +167,12 @@ void task_exit(void)
 		current_task->fd_table[i].used = 0;
 	}
 
+	video_set_double_buffer(false);
+
 	preempt_enable();
+
+	static uint32_t exit_count = 0;
+	exit_count++;
 
 	while(1){
 		__asm__ volatile ("sti; hlt");

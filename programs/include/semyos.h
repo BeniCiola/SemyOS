@@ -153,4 +153,8 @@ static inline void *realloc(void *ptr, size_t new_size) {
 	return new_ptr;
 }
 
+static inline void flip(void){
+	__asm__ volatile("int $0x80" : : "a"(10));
+}
+
 #endif

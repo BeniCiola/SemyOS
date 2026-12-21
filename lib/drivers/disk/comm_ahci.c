@@ -54,7 +54,7 @@ int ahci_rw(ahci_port_t *port, uint64_t lba, uint16_t count, void *buf, int writ
     hdr->prdtl = 1;
 
     ahci_cmd_tbl_t *tbl = (ahci_cmd_tbl_t*)hdr->ctba;
-    for (int i = 0; i < sizeof(ahci_cmd_tbl_t) / 4; i++) ((uint32_t*)tbl)[i] = 0;
+    for (long unsigned int i = 0; i < sizeof(ahci_cmd_tbl_t) / 4; i++) ((uint32_t*)tbl)[i] = 0;
 
     tbl->prdt_entry[0].dba = (uint32_t)buf;
     tbl->prdt_entry[0].dbc = (count * 512) - 1;

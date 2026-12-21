@@ -1,4 +1,4 @@
-bool strcmp(char *str1, char *str2){
+bool strcmp(const char *str1, const char *str2){
 	if(str1 == NULL || str2 == NULL) return false;
 
 	for(uint32_t i = 0; str1[i] != 0; i++){
@@ -8,7 +8,7 @@ bool strcmp(char *str1, char *str2){
 	return true;
 }
 
-uint32_t strsize(char *str){
+uint32_t strsize(const char *str){
 	if(str == NULL) return 0;
 
 	uint32_t i = 0;

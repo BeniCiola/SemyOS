@@ -212,7 +212,7 @@ void shell(void){
 
 	uint16_t buffer_size = SHELL_BUFFER_INIT_SIZE;
 
-	print_str(current_path, 144, 213, 255, 255);
+	print_str((uint8_t *)current_path, 144, 213, 255, 255);
 	put_char('>', 255, 255, 255, 255);
 	print_posx += 8;
 	put_char('_', 255, 255, 255, 255);
@@ -242,7 +242,7 @@ void shell(void){
 
 			crlf_cursor();
 
-			print_str(current_path, 144, 213, 255, 255);
+			print_str((uint8_t *)current_path, 144, 213, 255, 255);
 			put_char('>', 255, 255, 255, 255);
 			print_posx += 8;
 
@@ -348,7 +348,7 @@ void shell(void){
 					buffer = new_buf;
 					memset(buffer + old_size, 0, buffer_size - old_size);
 				} else {
-					buffer_size / 2;
+					buffer_size /= 2;
 				}
 
 				for(uint16_t i = len + 1; i > buffer_index; i--){

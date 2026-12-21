@@ -63,7 +63,7 @@ uint32_t *vmm_create_address_space(void){
 
 	uint32_t *new_pd = (uint32_t *)pd_phys;
 
-	for(uint16_t i = 0; i < 1024; i++){
+	for(uint32_t i = 0; i < 1024; i++){
 		if(i >= USER_PD_START && i < USER_PD_END){
 			new_pd[i] = 0x00000002;
 		} else {
@@ -93,10 +93,19 @@ void vmm_map_page_in_dir(uint32_t *pd, uint32_t virt, uint32_t phys, uint32_t fl
 	}
 
 	page_table[pt_index] = (phys & 0xFFFFF000) | PTE_PRESENT | PTE_RW | flags;
+
+	uint32_t cr3_val; __asm__ volatile("mov %%cr3, %0" : "=r"(cr3_val));
+	if((uint32_t)pd == (cr3_val & 0xFFFFF000)){
+		__asm__ volatile("invlpg (%0)" : : "r" (virt) : "memory");
+	}
 }
 
 void vmm_destroy_address_space(uint32_t *pd){
 	if(!pd || pd == page_directory) return;
+
+	uint32_t cr3_val;
+	__asm__ volatile("mov %%cr3, %0" : "=r"(cr3_val));
+	int is_active_pd = ((uint32_t)pd == (cr3_val & 0xFFFFF000));
 
 	for(int i = USER_PD_START; i < USER_PD_END; i++){
 		if(pd[i] & PTE_PRESENT){
@@ -105,11 +114,26 @@ void vmm_destroy_address_space(uint32_t *pd){
 
 			for(int j = 0; j < 1024; j++){
 				if(pt[j] & PTE_PRESENT){
-					pmm_free_block(pt[j] & 0xFFFFF000);
+				    uint32_t phys = pt[j] & 0xFFFFF000;
+				    uint32_t virt = ((uint32_t)i << 22) | ((uint32_t)j << 12);
+
+				    pt[j] = 0;
+
+				    if(is_active_pd){
+				        __asm__ volatile("invlpg (%0)" : : "r" (virt) : "memory");
+				    }
+
+				    pmm_free_block(phys);
 				}
 			}
+			pd[i] = 0;
+
 			pmm_free_block(pt_phys);
 		}
 	}
+	for(int i = 0; i < 1024; i++){
+	    pd[i] = 0;
+	}
+
 	pmm_free_block((uint32_t)pd);
 }

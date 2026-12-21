@@ -41,6 +41,7 @@ i686-elf-gcc -c kernel/yadro.c \
 
 # Linker
 i686-elf-ld -T tools/klasterizatsiya.ld \
+	-Map=compifiles/yadro.map \
 	"${asm_objects[@]}" \
 	compifiles/yadro.o \
 	-o compifiles/kernel.elf
@@ -53,8 +54,8 @@ cat compifiles/boot.bin compifiles/kernel.bin > semyos.img
 
 kernel_size=$(stat -c %s compifiles/kernel.bin)
 
-if (( kernel_size > 128 * 512 )); then
-	echo "ERROR: kernel exceeds the 64 KiB bootloader limit."
+if (( kernel_size > 256 * 512 )); then
+	echo "ERROR: kernel exceeds the 128 KiB bootloader limit."
 	exit 1
 fi
 
@@ -73,9 +74,6 @@ if [ -d "./programs/nocompi" ]; then
     done
 fi
 
-
-echo "Initializing first boot..."
-
 echo "Structuring & Injecting .sexy programs..."
 
 gcc tools/structurer.c -o compifiles/structurer
@@ -85,9 +83,9 @@ echo "Initializing first boot..."
 
 (sleep 3; echo "sendkey y"; sleep 1.5; echo "quit") | qemu-system-i386 -m 256M \
     -drive file=semyos.img,format=raw,index=0,media=disk \
-    -drive id=sata1,file=semyos.img,format=raw,if=none,file.locking=off \
-    -device ahci,id=ahci \
-    -device ide-hd,drive=sata1,bus=ahci.0 \
+    -drive id=usb1,file=semyos.img,format=raw,if=none,file.locking=off \
+    -device qemu-xhci,id=xhci \
+    -device usb-storage,drive=usb1,bus=xhci.0 \
     -audiodev none,id=none \
     -device intel-hda \
     -device hda-output,audiodev=none \
@@ -102,13 +100,13 @@ executer_pro_max() {
 	if [[ -z "$execute" || "${execute,,}" == "y" ]]; then
 		echo "Running Semyorka..."
 		PULSE_SERVER=unix:/mnt/wslg/PulseServer qemu-system-i386 -m 256M \
-        -drive file=semyos.img,format=raw,index=0,media=disk \
-        -drive id=sata1,file=semyos.img,format=raw,if=none,file.locking=off \
-        -device ahci,id=ahci \
-        -device ide-hd,drive=sata1,bus=ahci.0 \
-        -audiodev pa,id=snd0 \
-        -device intel-hda \
-        -device hda-output,audiodev=snd0
+			-drive file=semyos.img,format=raw,index=0,media=disk \
+			-drive id=usb1,file=semyos.img,format=raw,if=none,file.locking=off \
+			-device qemu-xhci,id=xhci \
+			-device usb-storage,drive=usb1,bus=xhci.0 \
+			-audiodev pa,id=snd0 \
+			-device intel-hda \
+			-device hda-output,audiodev=snd0
 
 		exit 0
 	elif [[ "${execute,,}" == "n" ]]; then

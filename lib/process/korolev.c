@@ -71,8 +71,7 @@ void korolev_tick(void){
 	if (next == old)
 		return;
 
-	if (old->state == TASK_RUNNING)
-		old->state = TASK_READY;
+	if (old->state == TASK_RUNNING) old->state = TASK_READY;
 
 	next->state = TASK_RUNNING;
 	current_task = next;
@@ -81,5 +80,16 @@ void korolev_tick(void){
 		__asm__ volatile("mov %0, %%cr3" : : "r"((uint32_t)next->page_dir) : "memory");
 	}
 
+	static uint32_t dead_tick_count = 0;
+	static uint32_t dead_switch_count = 0;
+
+	if (old->state == TASK_TERMINATED) {
+		dead_tick_count++;
+		if (next != old) {
+			dead_switch_count++;
+		}
+	}
+
 	context_switch(&old->esp, next->esp);
 }
+

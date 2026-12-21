@@ -46,6 +46,49 @@ void crlf_cursor(void){
 	}
 }
 
+
+volatile uint8_t *real_framebuffer = NULL;
+volatile uint8_t *backbuffer = NULL;
+
+void video_init_backbuffer(void){
+	if(framebuffer == NULL || backbuffer != NULL) return;
+
+	uint32_t total_bytes = fb.height * fb.pitch;
+	uint32_t blocks_needed = (total_bytes + 4095) / 4096;
+
+	uint32_t first_block = pmm_alloc_block();
+	if(!first_block) return;
+
+	for(uint32_t i = 1; i < blocks_needed; i++){
+		pmm_alloc_block();
+	}
+
+	real_framebuffer = framebuffer;
+	backbuffer = (volatile uint8_t *)first_block;
+}
+
+void video_set_double_buffer(bool enabled){
+	if(real_framebuffer == NULL || backbuffer == NULL) return;
+
+	if(enabled){
+		framebuffer = backbuffer;
+	} else {
+		framebuffer = real_framebuffer;
+	}
+}
+
+void video_flip(void){
+	if(real_framebuffer == NULL || backbuffer == NULL) return;
+
+	uint32_t *dst = (uint32_t *)real_framebuffer;
+	const uint32_t *src = (const uint32_t *)backbuffer;
+	uint32_t count = (fb.height * fb.pitch) / 4;
+
+	for(uint32_t i = 0; i < count; i++){
+		dst[i] = src[i];
+	}
+}
+
 void video_init(uint8_t bpp){
 	if (bpp == 24) {
 		put_pixel = put_pixel24;

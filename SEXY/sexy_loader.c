@@ -102,7 +102,6 @@ task_t *sexy_load(const char *name, const char *args, bool silent){
 	preempt_disable();
 
 	task_t *proc = task_create((void (*)(int, char **))entry);
-	task_setup_args(proc, args);
 	if(!proc){
 		preempt_enable();
 		vmm_destroy_address_space(proc_pd);
@@ -111,6 +110,8 @@ task_t *sexy_load(const char *name, const char *args, bool silent){
 
 	proc->page_dir = proc_pd;
 	proc->heap_end = USER_PROC_BASE + (num_pages * 0x1000);
+
+	task_setup_args(proc, args);
 
 	preempt_enable();
 	return proc;

@@ -3,3 +3,4 @@ compifiles/*
 !compifiles/.gitkeep
 
 semyos.img
+qemu.log

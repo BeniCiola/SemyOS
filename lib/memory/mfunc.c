@@ -27,20 +27,52 @@ void* kmalloc(size_t size){
 		new_block = (BlockHeader*)((char*)last + sizeof(BlockHeader) + last->size);
 	}
 
+	uint32_t mapped_start = current_heap_virtual_end;
+	bool alloc_failed = false;
+
 	for(uint32_t p = 0; p < pages_needed; p++){
-		uint32_t virt_addr = (uint32_t)new_block + (p * PAGE_SIZE);
+		uint32_t virt_addr = ((uint32_t)new_block + (p * PAGE_SIZE)) & ~0xFFF;
 
-		if(virt_addr >= current_heap_virtual_end){
+		uint32_t pd_idx = virt_addr >> 22;
+		uint32_t pt_idx = (virt_addr >> 12) & 0x3FF;
+		bool already_mapped = false;
+
+		if(page_directory[pd_idx] & PTE_PRESENT){
+			uint32_t *pt = (uint32_t *)(page_directory[pd_idx] & 0xFFFFF000);
+			if(pt[pt_idx] & PTE_PRESENT){
+				already_mapped = true;
+			}
+		}
+
+		if(!already_mapped){
 			uint32_t phys_frame = pmm_alloc_block();
-
-			if(!phys_frame) return NULL;
-
-			vmm_map_page(virt_addr, phys_frame, 0);
-
-			current_heap_virtual_end += PAGE_SIZE;
+			if(!phys_frame){
+				alloc_failed = true;
+				break;
+			}
+			vmm_map_page(virt_addr, phys_frame, PTE_PRESENT | PTE_RW);
+			if(virt_addr + PAGE_SIZE > current_heap_virtual_end){
+				current_heap_virtual_end = virt_addr + PAGE_SIZE;
+			}
+		} else if(virt_addr + PAGE_SIZE > current_heap_virtual_end){
+			current_heap_virtual_end = virt_addr + PAGE_SIZE;
 		}
 	}
 
+	if(alloc_failed){
+		for(uint32_t v = mapped_start; v < current_heap_virtual_end; v += PAGE_SIZE){
+			uint32_t pd_idx = v >> 22;
+			uint32_t pt_idx = (v >> 12) & 0x3FF;
+			uint32_t *pt = (uint32_t *)(page_directory[pd_idx] & 0xFFFFF000);
+			uint32_t phys_to_free = pt[pt_idx] & 0xFFFFF000;
+
+			if(phys_to_free){
+				pmm_free_block(phys_to_free);
+			}
+		}
+		current_heap_virtual_end = mapped_start;
+		return NULL;
+	}
 	new_block->size = size;
 	new_block->is_free = 0;
 	new_block->next = NULL;
